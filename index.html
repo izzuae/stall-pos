@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Food Stall POS</title>
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:light;--bg:#f2f6f3;--card:#fff;--ink:#152a20;--mut:#5d7066;--line:#d5e0d9;--g:#0f7a4d;--gi:#fff;--r:#c2362b;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0e1612;--card:#17231d;--ink:#e8f2ec;--mut:#9db2a6;--line:#2b3d33;--g:#48c48a;--gi:#06140d;--r:#ff8076}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1612;--card:#17231d;--ink:#e8f2ec;--mut:#9db2a6;--line:#2b3d33;--g:#48c48a;--gi:#06140d;--r:#ff8076}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+#app{display:grid;grid-template-columns:84px 1fr;height:100%}
+nav{background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:6px;padding:8px}
+nav button{border:0;font-size:12px;padding:10px 0}nav b{display:block;font-size:22px}
+main{overflow:auto;padding:14px;min-width:0}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;max-width:100%}
+button{cursor:pointer}.p,nav .on{background:var(--g);color:var(--gi);border-color:var(--g);font-weight:700}.d{color:var(--r)}
+h2{margin:0 0 12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.sp{flex:1}.mut{color:var(--mut);font-size:14px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.pos{display:grid;grid-template-columns:1fr 340px;gap:14px;align-items:start}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.tile{text-align:left;padding:8px}.tile i{display:grid;place-items:center;height:76px;font:32px serif;background:var(--bg);border-radius:8px;overflow:hidden}.tile img{width:100%;height:100%;object-fit:cover}.tile b{display:block;color:var(--g)}
+.line{border-bottom:1px solid var(--line);padding:6px 0}.line .row{margin:4px 0}
+.big{font-size:30px;font-weight:800;color:var(--g)}
+table{width:100%;border-collapse:collapse}td{padding:7px 0;border-bottom:1px solid var(--line)}td+td{text-align:right}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(420px,94vw);max-height:90vh}dialog::backdrop{background:#0008}dialog input,dialog select{width:100%;margin:4px 0 10px}
+@media(max-width:760px){#app{grid-template-columns:1fr;grid-template-rows:1fr auto}main{order:-1}nav{flex-direction:row;justify-content:space-around}.pos{grid-template-columns:1fr}}
+</style></head><body>
+<div id="lock" style="max-width:340px;margin:auto;padding:48px 16px"><p class="mut">Loading…</p></div>
+<div id="app" style="display:none"><nav></nav><main></main></div><dialog></dialog>
+<script>
+const $=s=>document.querySelector(s),dlg=$('dialog');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rm=c=>(c<0?'-':'')+'RM '+(Math.abs(c)/100).toFixed(2),cents=v=>Math.round((parseFloat(v)||0)*100),now=()=>new Date().toLocaleString('en-MY');
+let S={name:'Food Stall POS',products:[['Nasi lemak',350,'🍛'],['Fried noodles',300,'🍜'],['Curry puff',100,'🥟'],['Iced drink',150,'🥤']].map((p,i)=>({id:i+1,name:p[0],price:p[1],icon:p[2],code:'F'+(i+1),cat:''})),methods:['Cash','QR Payment','Card','Other'],tx:[],moves:[],sessions:[],n:0};
+S.products=[];
+let view='home',cart=[],disc={t:'rm',v:0},q='';
+const sj=o=>JSON.stringify(o,(k,v)=>v&&typeof v=='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort()):v),last={};
+function save(){const F=window.FB;if(!F||!F.ready)return;
+for(const c of ['tx','moves','sessions','products']){last[c]=last[c]||{};const seen=new Set();
+S[c].forEach(o=>{if(o.id==null)o.id='M'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);const id=String(o.id);seen.add(id);const j=sj(o);
+if(last[c][id]!==j){last[c][id]=j;const d=JSON.parse(j);if(d.report)d.report=JSON.stringify(d.report);F.set(c,id,d).catch(e=>console.error(e))}});
+for(const id in last[c])if(!seen.has(id)){delete last[c][id];F.del(c,id).catch(e=>console.error(e))}}
+const st={name:S.name,methods:S.methods},j=sj(st);if(last.cfg!==j){last.cfg=j;F.set('settings','main',st).catch(e=>console.error(e))}}
+function sync(c,docs){last[c]=last[c]||{};const ids=new Set();
+docs.forEach(d=>{const o=d.data();if(typeof o.report=='string')o.report=JSON.parse(o.report);const id=String(d.id);ids.add(id);last[c][id]=sj(o);
+const cur=S[c].find(x=>String(x.id)==id);if(cur){Object.keys(cur).forEach(k=>delete cur[k]);Object.assign(cur,o)}else S[c].push(o)});
+S[c]=S[c].filter(x=>ids.has(String(x.id)));S[c].sort((a,b)=>String(a.id)<String(b.id)?-1:1);maybeRender()}
+function cfg(d){S.name=d.name||S.name;S.methods=d.methods||S.methods;last.cfg=sj({name:S.name,methods:S.methods});maybeRender()}
+function maybeRender(){if(dlg.open||['INPUT','SELECT'].includes(document.activeElement&&document.activeElement.tagName))return;render()}
+const cur=()=>S.sessions.find(s=>!s.close);
+function toast(m){dlg.innerHTML=`<p>${esc(m)}</p><button class="p" onclick="dlg.close()">OK</button>`;dlg.open||dlg.showModal()}
+function form(title,html,ok,fn){dlg.innerHTML=`<h2>${title}</h2>${html}<div class="row"><button onclick="dlg.close()">Back</button><span class="sp"></span><button class="p" id="ok">${ok}</button></div>`;dlg.open||dlg.showModal();$('#ok').onclick=()=>{const e=fn(n=>$('#f_'+n).value);if(typeof e=='string'){let p=$('#err');if(!p){p=document.createElement('p');p.id='err';p.className='d';dlg.append(p)}p.textContent=e;return}if(e!==false)dlg.close();save();render()}}
+const inp=(n,label,v='',type='text')=>`<label>${label}<input id="f_${n}" type="${type}" ${type=='number'?'step="0.01" min="0" inputmode="decimal"':''} value="${esc(v)}"></label>`;
+const sel=(n,label,opts,v)=>`<label>${label}<select id="f_${n}">${opts.map(o=>`<option value="${esc(o[0])}" ${o[0]==v?'selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+const need=()=>cur()?true:(toast('Open sales first (Sales tab).'),false);
+
+const off=(base,d)=>Math.min(base,d.t=='pc'?Math.round(base*Math.min(d.v,100)/100):cents(d.v));
+function totals(){let sub=0,item=0;cart.forEach(l=>{sub+=l.price*l.qty;item+=off(l.price*l.qty,l.d)});const all=off(sub-item,disc);return{sub,off:item+all,total:sub-item-all}}
+function add(id){const l=cart.find(x=>x.id==id);l?l.qty++:cart.push({...S.products.find(p=>p.id==id),qty:1,d:{t:'rm',v:0},img:''});render()}
+function qty(i,n){cart[i].qty+=n;if(cart[i].qty<1)cart.splice(i,1);render()}
+function discount(i){const d=i<0?disc:cart[i].d;form('Discount',sel('t','Type',[['rm','Fixed amount (RM)'],['pc','Percentage (%)']],d.t)+inp('v','Value',d.v,'number'),'Apply',g=>{d.t=g('t');d.v=Math.max(0,+g('v')||0)})}
+function checkout(){if(!need())return;if(!cart.length)return toast('The cart is empty.');const T=totals().total;
+form('Pay '+rm(T),sel('m','Payment method',S.methods.map(m=>[m,m]))+inp('r','Cash received (RM, cash only)','','number')+'<p id="chg" class="big"></p><p class="mut">For QR or card, check that the money has arrived first.</p><button id="pend">Save as pending</button>','Mark as paid',g=>{const m=g('m'),r=cents(g('r'));if(m=='Cash'&&r<T)return'Cash received is less than the total.';record(m,'Paid',m=='Cash'?r-T:0)&&null;return false});
+$('#f_r').oninput=e=>$('#chg').textContent='Change: '+rm(Math.max(0,cents(e.target.value)-T));
+$('#pend').onclick=()=>{record($('#f_m').value,'Pending',0);render()}}
+function record(method,status,change){const t={id:'TX'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,5).toUpperCase(),time:now(),items:cart.map(l=>l.qty+'× '+l.name).join(', '),...totals(),lines:lines(),method,status,refunded:0,sid:status=='Paid'?cur().id:null};S.tx.push(t);cart=[];disc={t:'rm',v:0};save();setTimeout(()=>{render();toast(t.id+' '+status.toLowerCase()+(change?'. Give change '+rm(change):''))})}
+
+function stats(s){const tx=S.tx.filter(t=>t.sid==s.id),mv=S.moves.filter(m=>m.sid==s.id),sum=(a,f)=>a.reduce((x,y)=>x+f(y),0),of=(type,cash)=>sum(mv.filter(m=>m.type==type&&(!cash||m.method=='Cash')),m=>m.amt);
+const by={};S.methods.forEach(m=>by[m]=0);tx.forEach(t=>by[t.method]=(by[t.method]||0)+t.total);
+const gross=sum(tx,t=>t.total),ref=of('Refund'),exp=of('Expense'),expected=s.float+(by.Cash||0)-of('Refund',1)-of('Expense',1)-of('Withdrawal')+of('Cash added');
+return{count:tx.length,by,gross,ref,exp,expected,wd:of('Withdrawal'),in:of('Cash added')}}
+const table=rows=>`<table>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${r[1]}</td></tr>`).join('')}</table>`;
+function report(s){const x=stats(s),rows=[['Cashier',esc(s.cashier)],['Opened',s.open],['Completed transactions',x.count],['Opening cash',rm(s.float)],...Object.entries(x.by).map(([m,v])=>[m+' sales',rm(v)]),['Total gross sales',rm(x.gross)],['Amount refunded',rm(x.ref)],['Total net sales',rm(x.gross-x.ref)],['Total expenses',rm(x.exp)],['Withdrawals',rm(x.wd)],['Cash added',rm(x.in)],['Expected cash',rm(x.expected)]];
+if(s.actual!=null){const d=s.actual-x.expected;rows.push(['Actual cash',rm(s.actual)],['Cash discrepancy',rm(d)+(d>0?' (surplus)':d<0?' (shortage)':' (balanced)')])}if(s.close)rows.push(['Closed',s.close]);return rows}
+
+function openSales(){form('Open sales',inp('c','Cashier name')+inp('f','Opening cash float (RM)','','number'),'Open sales',g=>{if(!g('c').trim())return'Enter the cashier’s name.';S.sessions.push({id:Date.now(),cashier:g('c').trim(),float:cents(g('f')),open:now()})})}
+function closeSales(){if(cart.length)return toast('Finish or clear the cart first.');const s=cur();form('Close sales',`<p>Expected cash: <b>${rm(stats(s).expected)}</b></p>`+inp('a','Actual cash counted (RM)','','number'),'Close and save report',g=>{if(g('a')==='')return'Count the cash and enter it.';s.actual=cents(g('a'));s.close=now();s.report=report(s)})}
+function move(){if(!need())return;form('Record cash movement',sel('t','Type',['Expense','Withdrawal','Cash added'].map(x=>[x,x]))+inp('a','Amount (RM)','','number')+inp('n','Note'),'Save',g=>{const a=cents(g('a'));if(a<=0)return'Enter an amount.';S.moves.push({sid:cur().id,time:now(),type:g('t'),amt:a,method:'Cash',note:g('n')})})}
+function drawer(){if(!need())return;form('Open drawer',inp('n','Reason','Change'),'Log and open',g=>{S.moves.push({sid:cur().id,time:now(),type:'Drawer opened',amt:0,method:'Cash',note:g('n')});setTimeout(()=>toast('Logged. Open the drawer now with its key or button.'))})}
+function txAct(i,a){const t=S.tx[i];if(a=='cancel')return form('Cancel payment',`<p>Cancel ${t.id}?</p>`,'Cancel payment',()=>{t.status='Cancelled'});if(!need())return;
+if(a=='pay')return form('Confirm payment',`<p>Received ${rm(t.total)} by ${esc(t.method)}?</p>`,'Mark as paid',()=>{t.status='Paid';t.sid=cur().id});
+form('Refund '+t.id,inp('a','Amount to refund (RM)',((t.total-t.refunded)/100).toFixed(2),'number')+'<p class="mut">Returned by the original payment method.</p>','Refund',g=>{const v=cents(g('a'));if(v<=0||v>t.total-t.refunded)return'Enter up to '+rm(t.total-t.refunded)+'.';t.refunded+=v;t.status=t.refunded==t.total?'Refunded':'Partly refunded';S.moves.push({sid:cur().id,time:now(),type:'Refund',amt:v,method:t.method,note:t.id})})}
+
+function product(id){const p=S.products.find(x=>x.id==id)||{};let img=p.img||'';form(id?'Edit item':'Add new item',inp('n','Product name',p.name)+inp('p','Selling price (RM)',p.price?p.price/100:'','number')+inp('c','Product code (optional)',p.code)+inp('g','Category (optional)',p.cat)+'<label>Image (optional)<input id="img" type="file" accept="image/*"></label>','Save item',g=>{if(!g('n').trim()||cents(g('p'))<=0)return'Enter a name and a price.';const o={id:p.id||Date.now(),name:g('n').trim(),price:cents(g('p')),code:g('c'),cat:g('g'),icon:p.icon||'🍽️',img};id?Object.assign(p,o):S.products.push(o)});
+$('#img').onchange=e=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=160;const m=Math.min(im.width,im.height);c.getContext('2d').drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,160,160);img=c.toDataURL('image/jpeg',.7)};im.src=URL.createObjectURL(e.target.files[0])}}
+function delProduct(id){form('Remove item','<p>Remove this item from the catalogue?</p>','Remove',()=>{S.products=S.products.filter(p=>p.id!=id)})}
+function method(i){form(i<0?'Add payment method':'Rename method',inp('n','Name',S.methods[i]||''),'Save',g=>{const n=g('n').trim();if(!n||S.methods.includes(n))return'Enter a new, unused name.';i<0?S.methods.push(n):S.methods[i]=n})}
+function delMethod(i){S.methods.splice(i,1);save();render()}
+
+async function exportCSV(){const c=v=>{v=String(v??'');if(/^[=+@-]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'},m=v=>(v/100).toFixed(2);
+const rows=[['TRANSACTIONS'],['ID','Time','Items','Discount','Total','Method','Status','Refunded'],...S.tx.map(t=>[t.id,t.time,t.items,m(t.off),m(t.total),t.method,t.status,m(t.refunded)]),['CASH MOVEMENTS'],...S.moves.map(x=>[x.time,x.type,m(x.amt),x.method,x.note]),['DAILY REPORTS'],...S.sessions.flatMap(s=>[...(s.report||report(s)),['']])];
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(c).join(',')).join('\n')],{type:'text/csv'}));a.download='stall-report.csv';a.click()}
+
+function list(){const k=q.toLowerCase();$('#grid').innerHTML=S.products.filter(p=>(p.name+' '+p.code+' '+p.cat).toLowerCase().includes(k)).map(p=>`<button class="tile" onclick="add(${p.id})"><i>${p.img?`<img src="${esc(p.img)}" alt="">`:p.icon}</i>${esc(p.name)}<b>${rm(p.price)}</b></button>`).join('')||'<p>No items found.</p>'}
+const views={
+home(){const T=totals();return`<div class="pos"><section><h2>${esc(S.name)} <span class="mut">${cur()?'● Sales open':'○ Sales closed'}</span></h2><div class="row"><input class="sp" placeholder="Search name or code" value="${esc(q)}" oninput="q=this.value;list()"><button onclick="product()">+ Add new item</button></div><div id="grid" class="grid"></div></section>
+<aside class="box"><h2>Cart</h2>${cart.map((l,i)=>`<div class="line"><div class="row"><b class="sp">${esc(l.name)}</b>${rm(l.price*l.qty-off(l.price*l.qty,l.d))}</div><div class="row"><button onclick="qty(${i},-1)" aria-label="Less">−</button>${l.qty}<button onclick="qty(${i},1)" aria-label="More">+</button><span class="sp mut">@ ${rm(l.price)}</span><button onclick="discount(${i})" aria-label="Item discount">%</button><button class="d" onclick="qty(${i},-${l.qty})" aria-label="Remove">✕</button></div></div>`).join('')||'<p class="mut">Tap an item to add it.</p>'}
+${table([['Subtotal',rm(T.sub)],['Discount',rm(T.off)]])}<div class="row"><b class="sp">Total</b><span class="big">${rm(T.total)}</span></div><div class="row"><button class="sp" onclick="discount(-1)">Discount all</button><button class="sp" onclick="drawer()">Open drawer</button></div><button class="p" style="width:100%" onclick="checkout()">Checkout</button></aside></div>`},
+cash(){const s=cur()||S.sessions.at(-1);return`<h2>Cash flow</h2><div class="row"><button class="p" onclick="move()">Record expense or cash movement</button></div>${s?`<div class="box">${table(s.report||report(s))}</div>`:'<p>No sales session yet.</p>'}<div class="box">${table(S.moves.filter(m=>s&&m.sid==s.id).map(m=>[m.time+' · '+m.type+' · '+(m.note||''),rm(m.amt)]))||''}</div>`},
+sales(){const s=cur();return`<h2>Daily sales</h2><div class="row">${s?'<button class="p" onclick="closeSales()">Close sales</button>':'<button class="p" onclick="openSales()">Open sales</button>'}</div>${s?`<div class="box">${table(report(s))}</div>`:''}<h2>Closed reports</h2>${S.sessions.filter(x=>x.close).reverse().map(x=>`<details class="box"><summary>${x.close} · ${esc(x.cashier)}</summary>${table(x.report)}</details>`).join('')||'<p class="mut">None yet.</p>'}`},
+history(){return`<h2>Payment history</h2>`+(S.tx.map((t,i)=>`<div class="box"><b>${t.id}</b> · ${t.status}<div class="mut">${t.time} · ${esc(t.method)}</div><div>${esc(t.items)}</div><div class="row"><b class="sp">${rm(t.total)}${t.refunded?' (refunded '+rm(t.refunded)+')':''}</b>${t.status=='Pending'?`<button class="p" onclick="txAct(${i},'pay')">Mark as paid</button><button class="d" onclick="txAct(${i},'cancel')">Cancel</button>`:t.status!='Cancelled'&&t.refunded<t.total?`<button class="d" onclick="txAct(${i},'refund')">Refund</button>`:''}</div></div>`).reverse().join('')||'<p>No transactions yet.</p>')},
+top(){const s=cur()||S.sessions.at(-1),r=ranking(topAll?null:s?.id),all=r.reduce((a,x)=>a+x.amt,0),btn=(on,label,js)=>`<button class="${on?'p':''}" onclick="${js};render()">${label}</button>`;
+return`<h2>Top selling items</h2><div class="row">${btn(!topAll,'Latest session','topAll=false')}${btn(topAll,'All time','topAll=true')}<span class="sp"></span>${btn(topBy=='qty','By count',"topBy='qty'")}${btn(topBy=='amt','By sales (RM)',"topBy='amt'")}</div>
+<div class="box"><p><b>${r.reduce((a,x)=>a+x.qty,0)}</b> items sold · <b>${rm(all)}</b> in sales</p>${r.map((x,i)=>`<div class="line"><div class="row"><b class="sp">${i+1}. ${esc(x.name)}</b><span>${x.qty} sold</span><b>${rm(x.amt)}</b></div><progress max="${r[0][topBy]||1}" value="${x[topBy]}" style="width:100%;accent-color:var(--g)"></progress><div class="mut">${all?Math.round(x.amt/all*100):0}% of sales</div></div>`).join('')||'<p class="mut">No paid sales yet.</p>'}</div><p class="mut">Pending, cancelled and fully refunded sales are left out. A partial refund lowers the amount but not the count.</p>`},
+settings(){return`<h2>Settings</h2><div class="box"><label>Stall name <input value="${esc(S.name)}" onchange="S.name=this.value;save()"></label></div><div class="box"><b>Payment methods</b>${S.methods.map((m,i)=>`<div class="row"><span class="sp">${esc(m)}</span>${i?`<button onclick="method(${i})">Rename</button><button class="d" onclick="delMethod(${i})">Remove</button>`:''}</div>`).join('')}<button onclick="method(-1)">Add method</button></div><div class="box"><b>Products</b>${S.products.map(p=>`<div class="row"><span class="sp">${esc(p.name)} · ${rm(p.price)}</span><button onclick="product(${p.id})">Edit</button><button class="d" onclick="delProduct(${p.id})">Remove</button></div>`).join('')}</div><button class="p" onclick="exportCSV()">Export all records (CSV)</button>`}};
+let topAll=false,topBy='qty';
+function lines(){const T=totals(),after=cart.map(l=>l.price*l.qty-off(l.price*l.qty,l.d)),base=after.reduce((a,b)=>a+b,0);return cart.map((l,i)=>({name:l.name,qty:l.qty,amt:base?after[i]*T.total/base:0}))}
+function ranking(sid){const m=new Map();S.tx.filter(t=>t.status!='Pending'&&t.status!='Cancelled'&&t.status!='Refunded'&&(sid===null||t.sid===sid)).forEach(t=>{const ls=t.lines||[...t.items.matchAll(/(\d+)× (.+?)(?=, \d+× |$)/g)].map(a=>({name:a[2],qty:+a[1],amt:+a[1]*(S.products.find(p=>p.name==a[2])?.price||0)}));const keep=t.total?(t.total-t.refunded)/t.total:1;ls.forEach(l=>{const x=m.get(l.name)||{name:l.name,qty:0,amt:0};x.qty+=l.qty;x.amt+=l.amt*keep;m.set(l.name,x)})});return[...m.values()].map(x=>({...x,amt:Math.round(x.amt)})).sort((a,b)=>b[topBy]-a[topBy]||b.amt-a.amt)}
+function ico(d){return`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto 4px"><path d="${d}"/></svg>`}
+function render(){$('nav').innerHTML=[['settings','M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4','Settings'],['home','M4 11l8-7 8 7M6 10v10h12V10','Home'],['cash','M3 7h18v10H3zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4','Cash flow'],['sales','M5 20v-6M12 20V5M19 20v-10','Sales'],['history','M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6','History'],['top','M12 4l2.4 5 5.6.7-4 3.9 1 5.4-5-2.7-5 2.7 1-5.4-4-3.9 5.6-.7z','Top items']].map(n=>`<button class="${view==n[0]?'on':''}" onclick="view='${n[0]}';render()">${ico(n[1])}${n[2]}</button>`).join('')+'<button onclick="signOutNow()">'+ico('M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3')+'Sign out</button>';$('main').innerHTML=views[view]();if(view=='home')list()}
+function lock(){dlg.close();$('#app').style.display='none';const L=$('#lock');L.style.display='block';
+L.innerHTML=`<form class="box"><h2>${esc(S.name)}</h2><p class="mut">Staff sign-in</p><input id="em" type="email" autocomplete="username" placeholder="Email" style="width:100%"><input id="pw" type="password" autocomplete="current-password" placeholder="Password" style="width:100%;margin-top:8px"><p id="pe" class="d"></p><button class="p" style="width:100%">Sign in</button></form>`;
+L.firstChild.onsubmit=async e=>{e.preventDefault();try{await FB.signIn($('#em').value.trim(),$('#pw').value)}catch(x){$('#pe').textContent='Wrong email or password.'}}}
+function signOutNow(){FB.signOut().then(()=>location.reload())}
+window.onFail=e=>{const L=$('#lock');L.style.display='block';$('#app').style.display='none';L.innerHTML='<div class="box"><h2>Setup needed</h2><p>'+(e&&e.message==='config'?'The Firebase settings are not in index.html yet. Search the file for PASTE_HERE and replace each one with your own values.':'Could not start: '+esc((e&&e.message)||e)+'. Check the internet connection and the Firebase settings.')+'</p></div>'};
+window.onAuth=u=>{if(u){$('#lock').style.display='none';$('#lock').innerHTML='';$('#app').style.display='';FB.listen(sync,cfg);render()}else{lock()}};
+</script>
+<script type="module">
+/* STEP 1: paste your own Firebase config here (Project settings > Your apps > Web app). */
+const firebaseConfig={apiKey:"AIzaSyBZ3pbtx5PThzST7HuV5dNCw_uH6XzZ2Q0",authDomain:"stall-pos-2.firebaseapp.com",projectId:"stall-pos-2",storageBucket:"stall-pos-2.firebasestorage.app",messagingSenderId:"447798960960",appId:"1:447798960960:web:e3c0cde52bfb9ceda110a5"};
+try{if(firebaseConfig.apiKey==="PASTE_HERE")throw new Error("config");
+const V="https://www.gstatic.com/firebasejs/10.12.2/";
+const {initializeApp}=await import(V+"firebase-app.js");
+const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut}=await import(V+"firebase-auth.js");
+const {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,deleteDoc,onSnapshot}=await import(V+"firebase-firestore.js");
+const app=initializeApp(firebaseConfig),auth=getAuth(app);
+const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+let un=[];
+window.FB={ready:false,
+signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p),signOut:()=>signOut(auth),
+set:(c,id,d)=>setDoc(doc(db,c,id),d),del:(c,id)=>deleteDoc(doc(db,c,id)),
+listen(sync,cfg){this.ready=true;un.forEach(f=>f());un=['tx','moves','sessions','products'].map(c=>onSnapshot(collection(db,c),s=>sync(c,s.docs),e=>console.error(e)));un.push(onSnapshot(doc(db,'settings','main'),s=>s.exists()&&cfg(s.data())))}};
+onAuthStateChanged(auth,u=>window.onAuth(u));
+}catch(e){window.onFail(e)}
+</script></body></html>
